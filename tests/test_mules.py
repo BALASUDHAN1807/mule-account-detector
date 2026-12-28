@@ -1,20 +1,8 @@
-import pytest
 from conftest import row
 
-from mule_detector.clean import clean_transactions
 from mule_detector.mules import WINDOWS, count_roles, count_windows
 
 TRAIN = WINDOWS[0]
-
-
-@pytest.fixture
-def cleaned(write_csv, tmp_path):
-    def _clean(*rows):
-        out = tmp_path / "clean.parquet"
-        clean_transactions(write_csv(*rows), out)
-        return out
-
-    return _clean
 
 
 def train_counts(path):
@@ -76,16 +64,16 @@ def test_window_label_ignores_money_received_after_the_window(cleaned):
     assert (counts.mules_agreed, counts.mules) == (1, 0)
 
 
-def test_mule_with_no_activity_in_the_sees_days_cannot_be_scored(cleaned):
+def test_mule_that_received_nothing_in_the_sees_days_cannot_be_scored(cleaned):
     path = cleaned(
+        row("01 09:00", "1/MULE", "1/CLIENT", 0),
         row("05 10:00", "1/SOURCE", "1/MULE", 1),
         row("06 10:00", "1/MULE", "1/END", 1),
-        row("01 10:00", "1/SHOP", "1/CLIENT", 0),
     )
 
     counts = train_counts(path)
 
-    assert (counts.mules, counts.mules_scorable, counts.accounts_scorable) == (1, 0, 2)
+    assert (counts.mules, counts.mules_scorable, counts.accounts_scorable) == (1, 0, 1)
 
 
 def test_windows_cover_whole_days(cleaned):
