@@ -12,7 +12,15 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=9", "ruff>=0.17"]
+dev = ["pytest>=9", "ruff>=0.17", { include-group = "app" }]
+# The API and dashboard. Colab installs without the dev group, so it skips these.
+app = [
+    "fastapi>=0.169,<1",
+    "httpx>=0.29,<1",
+    "pyvis>=0.3.2,<1",
+    "streamlit>=1.69,<2",
+    "uvicorn>=0.58,<1",
+]
 
 [build-system]
 requires = ["hatchling"]

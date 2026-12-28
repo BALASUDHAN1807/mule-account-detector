@@ -6,7 +6,7 @@ ones and explains each alert.
 
 **Status:** week 3 of 6. A first LightGBM model on behaviour features beats both baselines on the tune
 days. The graph features are written, and the comparison with and without them runs on Google Colab.
-The final test has not been run.
+The dashboard works on made-up sample data. The final test has not been run.
 
 ## Run it
 
@@ -193,3 +193,29 @@ PR-AUC, so these scores are a little too good. Only the final test will give a f
   payments are ignored for the same reason.
 - Both models choose from the same 60 settings. The difference between them is measured by scoring
   both on the same 1,000 random resamples of the accounts.
+
+## Dashboard
+
+![The dashboard on sample data](docs/dashboard.png)
+
+It works straight after `uv sync`, with no download. Run each command in its own terminal, then open
+http://localhost:8501:
+
+```bash
+uv run uvicorn mule_detector.api:app
+uv run streamlit run src/mule_detector/dashboard.py
+```
+
+| File | Job |
+|---|---|
+| `reasons.py` | Turns SHAP values into plain-English reasons |
+| `results.py` | Saves the 100 riskiest accounts, with reasons and money flows, to one JSON file |
+| `api.py` | Serves that file |
+| `dashboard.py` | Shows what the API returns |
+
+- **It shows made-up accounts for now.** `sample.py` invents the payments and runs them through the
+  same code as the real data. Its scores say nothing about the real model.
+- **Real results drop in.** `build_results` accepts any trained model. Save its output as
+  `results/results.json` and restart the API, which uses that file instead of the sample.
+- **What SHAP does:** it splits a score into one push per feature, up or down. The reasons are the
+  features that pushed the score up most. They explain the model, and do not prove laundering.
