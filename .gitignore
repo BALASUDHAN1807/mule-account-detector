@@ -1,0 +1,13 @@
+# Data and credentials never go in the repo
+data/
+*.csv
+*.parquet
+*.duckdb
+kaggle.json
+.env
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
