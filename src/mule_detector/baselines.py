@@ -22,6 +22,16 @@ def transaction_count(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation
     """)
 
 
+def fast_pass_through(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation:
+    """Score each account by the share of its incoming payments that it quickly passes on.
+
+    A payment in is passed on if, within 6 hours, the account sends other accounts more than half
+    of that amount in the same currency. The score runs from 0 (never) to 1 (always).
+    """
+    raise NotImplementedError("fast_pass_through is not written yet")
+
+
 BASELINES = {
     "transaction_count": transaction_count,
+    "fast_pass_through": fast_pass_through,
 }
