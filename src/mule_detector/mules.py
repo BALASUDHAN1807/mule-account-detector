@@ -44,20 +44,55 @@ class WindowCounts:
     # The same, but the account must have received laundering money before it sends.
     # This uses nothing from after the window, so it is safe as a training label.
     mules: int
-    # Those with any transaction in the "sees" days. Only these can be given a score.
+    # Those the model gives a score to: see `scored_accounts`.
     mules_scorable: int
     accounts_scorable: int
 
 
-def _laundering(path: Path) -> str:
+def days(span: tuple[int, int]) -> str:
+    """SQL condition for a range of September days, both ends included."""
+    return (
+        f"ts >= make_timestamp(2022, 9, {span[0]}, 0, 0, 0) "
+        f"AND ts < make_timestamp(2022, 9, {span[1] + 1}, 0, 0, 0)"
+    )
+
+
+def scored_accounts(path: Path, window: Window) -> str:
+    """SQL for the accounts the model scores: they received money from someone else.
+
+    A mule must receive money before it can pass it on. This also leaves out the 1 September
+    "Reinvestment" transfers, which accounts made to themselves on no other day.
+    """
+    return (
+        f"(SELECT DISTINCT to_id AS id FROM '{path}' "
+        f"WHERE {days(window.sees)} AND from_id <> to_id)"
+    )
+
+
+def laundering(path: Path) -> str:
+    """SQL for the laundering payments, without transfers from an account to itself."""
     return f"(SELECT * FROM '{path}' WHERE is_laundering AND from_id <> to_id)"
+
+
+def window_mules(path: Path, window: Window) -> str:
+    """SQL for the accounts that act as mules in a window.
+
+    `received_first` is false when an account is only known to be a mule because of money it
+    received later. Such an account must not be used as a label.
+    """
+    return f"""(
+        SELECT id, first_in.ts <= last_out.ts AS received_first
+        FROM (SELECT from_id AS id, max(ts) AS ts FROM {laundering(path)}
+              WHERE {days(window.predicts)} GROUP BY from_id) last_out
+        JOIN (SELECT to_id AS id, min(ts) AS ts FROM {laundering(path)}
+              GROUP BY to_id) first_in USING (id))"""
 
 
 def count_roles(path: Path) -> RoleCounts:
     """Split accounts by the part they play in laundering over the whole period."""
     row = duckdb.execute(f"""
-        WITH senders AS (SELECT DISTINCT from_id AS id FROM {_laundering(path)}),
-             receivers AS (SELECT DISTINCT to_id AS id FROM {_laundering(path)})
+        WITH senders AS (SELECT DISTINCT from_id AS id FROM {laundering(path)}),
+             receivers AS (SELECT DISTINCT to_id AS id FROM {laundering(path)})
         SELECT
             (SELECT count(*) FROM (
                 SELECT from_id FROM '{path}' UNION SELECT to_id FROM '{path}')),
@@ -74,30 +109,14 @@ def count_windows(path: Path) -> list[WindowCounts]:
 
 
 def _count_window(path: Path, window: Window) -> tuple[int, int, int, int]:
-    def days(span: tuple[int, int]) -> str:
-        return (
-            f"ts >= make_timestamp(2022, 9, {span[0]}, 0, 0, 0) "
-            f"AND ts < make_timestamp(2022, 9, {span[1] + 1}, 0, 0, 0)"
-        )
-
     return duckdb.execute(f"""
-        WITH laundering AS {_laundering(path)},
-             first_in AS (SELECT to_id AS id, min(ts) AS ts FROM laundering GROUP BY to_id),
-             last_out AS (
-                 SELECT from_id AS id, max(ts) AS ts FROM laundering
-                 WHERE {days(window.predicts)} GROUP BY from_id),
-             agreed AS (
-                 SELECT id, first_in.ts <= last_out.ts AS received_first
-                 FROM last_out JOIN first_in USING (id)),
-             active AS (
-                 SELECT from_id AS id FROM '{path}' WHERE {days(window.sees)}
-                 UNION
-                 SELECT to_id FROM '{path}' WHERE {days(window.sees)})
+        WITH agreed AS {window_mules(path, window)},
+             scored AS {scored_accounts(path, window)}
         SELECT
             (SELECT count(*) FROM agreed),
             (SELECT count(*) FROM agreed WHERE received_first),
-            (SELECT count(*) FROM agreed SEMI JOIN active USING (id) WHERE received_first),
-            (SELECT count(*) FROM active)
+            (SELECT count(*) FROM agreed SEMI JOIN scored USING (id) WHERE received_first),
+            (SELECT count(*) FROM scored)
     """).fetchone()
 
 

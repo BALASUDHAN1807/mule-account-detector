@@ -2,6 +2,8 @@ from pathlib import Path
 
 import pytest
 
+from mule_detector.clean import clean_transactions
+
 # The real file repeats the column name "Account", so the tests do too.
 HEADER = (
     "Timestamp,From Bank,Account,To Bank,Account,Amount Received,Receiving Currency,"
@@ -9,13 +11,20 @@ HEADER = (
 )
 
 
-def row(when: str, sender: str, receiver: str, laundering: int = 0) -> str:
+def row(
+    when: str,
+    sender: str,
+    receiver: str,
+    laundering: int = 0,
+    amount: float = 10.5,
+    currency: str = "US Dollar",
+) -> str:
     """One CSV line. `when` is 'DD HH:MM' in September 2022; accounts are 'bank/account'."""
     from_bank, from_account = sender.split("/")
     to_bank, to_account = receiver.split("/")
     return (
         f"2022/09/{when},{from_bank},{from_account},{to_bank},{to_account},"
-        f"10.50,US Dollar,10.50,US Dollar,Cheque,{laundering}"
+        f"{amount:.2f},{currency},{amount:.2f},{currency},Cheque,{laundering}"
     )
 
 
@@ -27,3 +36,15 @@ def write_csv(tmp_path: Path):
         return path
 
     return _write
+
+
+@pytest.fixture
+def cleaned(write_csv, tmp_path):
+    """Write some rows, clean them and return the Parquet path."""
+
+    def _clean(*rows: str) -> Path:
+        out = tmp_path / "clean.parquet"
+        clean_transactions(write_csv(*rows), out)
+        return out
+
+    return _clean
