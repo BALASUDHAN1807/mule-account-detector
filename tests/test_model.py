@@ -5,7 +5,8 @@ from conftest import row
 from mule_detector.dataset import Labels
 from mule_detector.evaluate import evaluate
 from mule_detector.features import FEATURES
-from mule_detector.model import Settings, Table, choose, load_table, predict, train
+from mule_detector.graph import GRAPH_FEATURES
+from mule_detector.model import Settings, Table, choose, load_table, predict, train, tune
 from mule_detector.mules import WINDOWS
 
 QUICK = Settings(leaves=3, min_accounts=5, weighted=False, trees=20)
@@ -17,7 +18,7 @@ def table(seed, accounts=600):
     x = rng.normal(size=(accounts, 2))
     ids = [f"{seed}_{i}" for i in range(accounts)]
     mules = {id: 1.0 for id, value in zip(ids, x[:, 0], strict=True) if value > 1.5}
-    return Table(ids, x, Labels(mules, frozenset()))
+    return Table(ids, ("signal", "noise"), x, Labels(mules, frozenset()))
 
 
 def test_model_ranks_unseen_mules_first():
@@ -86,7 +87,7 @@ def test_load_table_lines_up_ids_features_and_labels(cleaned):
 
     got = load_table(path, WINDOWS[0])
 
-    payments_in = got.x[:, list(FEATURES).index("payments_in")]
+    payments_in = got.only(["payments_in"]).x[:, 0]
     assert dict(zip(got.ids, payments_in, strict=True)) == {"1_MULE": 2, "1_CLIENT": 1}
     assert got.is_mule.tolist() == [id == "1_MULE" for id in got.ids]
 
@@ -94,3 +95,30 @@ def test_load_table_lines_up_ids_features_and_labels(cleaned):
 def test_load_table_refuses_the_test_window(cleaned):
     with pytest.raises(ValueError, match="final test"):
         load_table(cleaned(row("05 10:00", "1/A", "1/B")), WINDOWS[2])
+
+
+def test_table_has_behaviour_and_graph_features(cleaned):
+    got = load_table(cleaned(row("01 10:00", "1/A", "1/B")), WINDOWS[0])
+
+    assert got.names == (*FEATURES, *GRAPH_FEATURES)
+    assert got.x.shape == (1, len(got.names))
+
+
+def test_only_keeps_the_named_features_in_order():
+    data = table(1)
+
+    got = data.only(["noise", "signal"])
+
+    assert got.names == ("noise", "signal")
+    assert got.x[:, 0].tolist() == data.x[:, 1].tolist()
+    assert got.ids == data.ids
+
+
+def test_tune_returns_the_best_settings_and_their_scores():
+    choices = [QUICK, Settings(leaves=2, min_accounts=250, weighted=False, trees=20)]
+    unseen = table(2)
+
+    best = tune(table(1), unseen, choices, trees=(20,))
+
+    assert best.settings == QUICK
+    assert best.scores == predict(train(table(1), QUICK), unseen)

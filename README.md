@@ -5,7 +5,8 @@ alone. This project scores accounts using their behaviour and money-flow links, 
 ones and explains each alert.
 
 **Status:** week 3 of 6. A first LightGBM model on behaviour features beats both baselines on the tune
-days. Graph features come next. The final test has not been run.
+days. The graph features are written, and the comparison with and without them runs on Google Colab.
+The final test has not been run.
 
 ## Run it
 
@@ -25,8 +26,10 @@ uv run python -m mule_detector.model
 uv run pytest
 ```
 
-Cleaning peaked at 2 GB of memory and took 4 seconds on a 4-core machine. The model step tries 60
-settings and takes about 4 minutes.
+Cleaning peaked at 2 GB of memory and took 4 seconds on a 4-core machine. The last command trains
+the models and is slow, so it is easier to run it on Colab.
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/BALASUDHAN1807/mule-account-detector/blob/main/notebooks/train.ipynb)
 
 ## Data
 
@@ -172,3 +175,21 @@ PR-AUC, so these scores are a little too good. Only the final test will give a f
 - **It finds mules that are already active.** All 24 mules in the top 100 had handled laundering
   money during the days the model sees. On average, about half of their laundered money was still to
   be sent.
+
+## Graph features
+
+`graph.py` describes each account's place in the money-flow network with 12 numbers:
+
+| Group | Features |
+|---|---|
+| Fan | Number of payers and receivers, and how much it relies on the largest one |
+| Cycles | Shortest way for money to come back, two-way partners, payers that share one source |
+| Centrality | PageRank, core number, accounts its receivers paid |
+| Partners | Most accounts paid by any of its payers, most payers of any of its receivers |
+
+- Laundering labels are never used, and only the days the model sees are in the network.
+- "Accounts that paid its payers" was tried and removed. On the train days one very large account
+  inflates it, so its average falls from 44 to about 1 on the tune days. Loops longer than 10
+  payments are ignored for the same reason.
+- Both models choose from the same 60 settings. The difference between them is measured by scoring
+  both on the same 1,000 random resamples of the accounts.

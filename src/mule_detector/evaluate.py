@@ -63,7 +63,7 @@ def _top_weights(sizes: np.ndarray, top: int) -> np.ndarray:
 
 
 def _precision(sizes: np.ndarray, mules: np.ndarray, top: int) -> float:
-    return float((_top_weights(sizes, top) * mules).sum() / min(top, sizes.sum()))
+    return float((_top_weights(sizes, top) * mules).sum() / max(min(top, sizes.sum()), 1))
 
 
 def _pr_auc(sizes: np.ndarray, mules: np.ndarray, all_mules: int) -> float:
@@ -83,6 +83,26 @@ def _alerts_for_half(sizes: np.ndarray, mules: np.ndarray, all_mules: int) -> in
     return math.ceil(before + sizes[group] * needed / mules[group])
 
 
+def _group_starts(ranked_values: np.ndarray) -> np.ndarray:
+    """Accounts with the same score form one group. Return where each group begins."""
+    return np.flatnonzero(np.r_[True, ranked_values[1:] != ranked_values[:-1]])
+
+
+def pr_auc(values: np.ndarray, is_mule: np.ndarray, all_mules: int) -> float:
+    """Only the PR-AUC, for trying many settings quickly."""
+    order = np.argsort(-values)
+    starts = _group_starts(values[order])
+    mules = np.add.reduceat(is_mule[order].astype(int), starts)
+    return _pr_auc(np.diff(np.r_[starts, len(values)]), mules, all_mules)
+
+
+def _middle_95(results: list[float]) -> Range:
+    if not results:
+        return math.nan, math.nan
+    low, high = np.nanpercentile(results, [2.5, 97.5])
+    return float(low), float(high)
+
+
 def evaluate(
     scores: dict[str, float], labels: Labels, top: int = 100, draws: int = 500, seed: int = 0
 ) -> Report:
@@ -98,8 +118,7 @@ def evaluate(
     is_other = np.array([id in labels.other_laundering for id in ranked])
     share = np.array([labels.mules.get(id, 0.0) for id in ranked])
 
-    # Accounts with the same score form one group. `starts` is where each group begins.
-    starts = np.flatnonzero(np.r_[True, values[1:] != values[:-1]])
+    starts = _group_starts(values)
 
     def grouped(per_account: np.ndarray) -> np.ndarray:
         return np.add.reduceat(per_account, starts)
@@ -121,24 +140,77 @@ def evaluate(
         drawn_all = int(drawn_mules.sum()) + rng.poisson(1, not_scored).sum()
         pr_aucs.append(_pr_auc(drawn, drawn_mules, drawn_all))
 
-    def middle_95(results: list[float]) -> Range:
-        if not results:
-            return math.nan, math.nan
-        low, high = np.nanpercentile(results, [2.5, 97.5])
-        return float(low), float(high)
-
     return Report(
         accounts=len(ranked),
         mules=all_mules,
         mules_not_scored=not_scored,
         precision=_precision(sizes, mules, top),
-        precision_range=middle_95(precisions),
+        precision_range=_middle_95(precisions),
         recall=caught / all_mules if all_mules else math.nan,
         pr_auc=_pr_auc(sizes, mules, all_mules),
-        pr_auc_range=middle_95(pr_aucs),
+        pr_auc_range=_middle_95(pr_aucs),
         alerts_for_half=_alerts_for_half(sizes, mules, all_mules),
         still_to_come=float((weights * grouped(share)).sum()) / caught if caught else None,
         other_laundering=float((weights * grouped(is_other.astype(int))).sum()),
+    )
+
+
+@dataclass(frozen=True)
+class Gain:
+    """How much better one ranking is than another. A range above 0 is a clear gain."""
+
+    precision: float
+    precision_range: Range
+    pr_auc: float
+    pr_auc_range: Range
+
+
+def compare(
+    new: dict[str, float],
+    old: dict[str, float],
+    labels: Labels,
+    top: int = 100,
+    draws: int = 1000,
+    seed: int = 0,
+) -> Gain:
+    """Measure how much `new` improves on `old`.
+
+    Each draw resamples the accounts once and scores both rankings on that same sample. Luck in
+    who was sampled then affects both alike, so the range is about the difference itself.
+    """
+    if new.keys() != old.keys():
+        raise ValueError("Both rankings must score the same accounts")
+    ids = list(new)
+    is_mule = np.array([id in labels.mules for id in ids])
+    not_scored = len(labels.mules) - int(is_mule.sum())
+
+    rankings = []
+    for scores in (new, old):
+        values = np.array([scores[id] for id in ids])
+        order = np.argsort(-values)
+        rankings.append((order, _group_starts(values[order])))
+
+    def gains(copies: np.ndarray, missed: int) -> tuple[float, float]:
+        mule_copies = copies * is_mule
+        all_mules = int(mule_copies.sum()) + missed
+        results = []
+        for order, starts in rankings:
+            sizes = np.add.reduceat(copies[order], starts)
+            mules = np.add.reduceat(mule_copies[order], starts)
+            results.append((_precision(sizes, mules, top), _pr_auc(sizes, mules, all_mules)))
+        (new_precision, new_pr_auc), (old_precision, old_pr_auc) = results
+        return new_precision - old_precision, new_pr_auc - old_pr_auc
+
+    precision, area = gains(np.ones(len(ids), dtype=int), not_scored)
+    rng = np.random.default_rng(seed)
+    drawn = [
+        gains(rng.poisson(1, len(ids)), int(rng.poisson(1, not_scored).sum())) for _ in range(draws)
+    ]
+    return Gain(
+        precision=precision,
+        precision_range=_middle_95([p for p, _ in drawn]),
+        pr_auc=area,
+        pr_auc_range=_middle_95([a for _, a in drawn]),
     )
 
 

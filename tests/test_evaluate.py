@@ -1,9 +1,10 @@
 import math
 
+import numpy as np
 import pytest
 
 from mule_detector.dataset import Labels
-from mule_detector.evaluate import check_scores, evaluate
+from mule_detector.evaluate import check_scores, compare, evaluate, pr_auc
 
 
 def labels(mules, other=()):
@@ -107,3 +108,34 @@ def test_bad_scores_are_refused_with_a_reason(rows, problem):
 
 def test_good_scores_pass_the_check():
     assert check_scores([("a", 1), ("b", 2)], {"a", "b"}) == {"a": 1.0, "b": 2.0}
+
+
+def test_gain_is_the_difference_between_two_rankings():
+    better, worse = {"a": 3, "b": 2, "c": 1}, {"a": 1, "b": 3, "c": 2}
+
+    gain = compare(better, worse, labels("a"), top=1)
+
+    assert gain.precision == pytest.approx(1)
+    assert gain.pr_auc == pytest.approx(1 - 1 / 3)
+
+
+def test_gain_ranges_use_the_same_draws_for_both_rankings():
+    scores = {str(i): -i for i in range(300)}
+    found = labels([str(i) for i in range(0, 100, 5)])
+
+    same = compare(scores, dict(reversed(scores.items())), found)
+
+    assert same.precision_range == same.pr_auc_range == (0, 0)
+
+
+def test_gain_needs_the_same_accounts():
+    with pytest.raises(ValueError, match="same accounts"):
+        compare({"a": 1}, {"b": 1}, labels("a"))
+
+
+def test_quick_pr_auc_matches_the_report():
+    scores = {"a": 4, "b": 3, "c": 3, "d": 1}
+
+    quick = pr_auc(np.array([4, 3, 3, 1]), np.array([False, True, False, True]), all_mules=3)
+
+    assert quick == pytest.approx(evaluate(scores, labels("bdz"), draws=0).pr_auc)
