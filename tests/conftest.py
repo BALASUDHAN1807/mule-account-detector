@@ -18,13 +18,16 @@ def row(
     laundering: int = 0,
     amount: float = 10.5,
     currency: str = "US Dollar",
+    to_currency: str | None = None,
+    payment_format: str = "Cheque",
 ) -> str:
     """One CSV line. `when` is 'DD HH:MM' in September 2022; accounts are 'bank/account'."""
     from_bank, from_account = sender.split("/")
     to_bank, to_account = receiver.split("/")
     return (
         f"2022/09/{when},{from_bank},{from_account},{to_bank},{to_account},"
-        f"{amount:.2f},{currency},{amount:.2f},{currency},Cheque,{laundering}"
+        f"{amount:.2f},{to_currency or currency},{amount:.2f},{currency},"
+        f"{payment_format},{laundering}"
     )
 
 

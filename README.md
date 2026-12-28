@@ -4,8 +4,8 @@ Fraud investigators struggle to spot mule accounts early, because each account c
 alone. This project scores accounts using their behaviour and money-flow links, ranks the riskiest
 ones and explains each alert.
 
-**Status:** week 2 of 6. The data is cleaned, the mules are counted and the first baseline is scored.
-A rule for fast pass-through comes next. There is no model yet.
+**Status:** week 2 of 6. The data is cleaned, the mules are counted, both baselines are scored and a
+first set of behaviour features is ready. There is no model yet.
 
 ## Run it
 
@@ -20,6 +20,7 @@ You need [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run python -m mule_detector.clean data/raw/HI-Small_Trans.csv data/clean/transactions.parquet
 uv run python -m mule_detector.mules data/clean/transactions.parquet
+uv run python -m mule_detector.features
 uv run pytest
 ```
 
@@ -105,6 +106,30 @@ Each baseline in `baselines.py` gives every account a score. A feature sees only
 |---|---|---:|---:|---:|
 | Transaction count | Train | 2.00% (0.00-5.00%) | 0.00105 (0.00068-0.00252) | 127,216 |
 | Transaction count | Tune | 0.00% (0.00-1.26%) | 0.00138 (0.00101-0.00218) | 96,163 |
+| Fast pass-through | Train | 0.00% (0.00-0.00%) | 0.00060 (0.00049-0.00076) | 135,425 |
+| Fast pass-through | Tune | 0.17% (0.03-0.33%) | 0.00105 (0.00083-0.00134) | 104,690 |
 
-Ranking the busiest accounts first finds almost no mules. Picking 100 accounts at random would give
-a precision of about 0.1%.
+- **Transaction count** ranks the busiest accounts first.
+- **Fast pass-through** ranks accounts by the share of their payments in that they passed on. A
+  payment is passed on if more than half of it leaves in the same currency within 6 hours.
+
+Neither finds mules much better than picking 100 accounts at random, which would give a precision
+of about 0.1%.
+
+## Behaviour features
+
+`features.py` describes each account with 18 numbers:
+
+| Group | Features |
+|---|---|
+| How busy it is | Payments in, payments out, share sent |
+| How fast money moves | Share passed on within 6 and 24 hours, middle wait before sending |
+| How much money moves | Middle and largest payment in and out, money sent divided by money received |
+| What it uses | Number of currencies, share by ACH, Bitcoin, cash, cheque, credit card and wire |
+
+- The data has no exchange rates, so an amount is compared with the usual payment in its currency.
+- Hours since the last payment in and number of active days were tried and removed. They mostly
+  measured where the weekend falls in each window: their link with mules reversed or nearly
+  disappeared between the train and tune days.
+- **Watch out for ACH.** It is the strongest single feature, because most laundering in this data is
+  paid by ACH. That may be a habit of the data generator, so results need checking without it.

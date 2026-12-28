@@ -5,9 +5,6 @@ from mule_detector.baselines import fast_pass_through, transaction_count
 from mule_detector.dataset import open_window
 from mule_detector.mules import WINDOWS
 
-# Expected to fail only while the function is unwritten. Once it has code, a wrong answer fails.
-to_write = pytest.mark.xfail(raises=NotImplementedError, reason="not written yet")
-
 
 def scores(function, path):
     return dict(function(open_window(path, WINDOWS[0])).fetchall())
@@ -45,7 +42,6 @@ def test_transaction_count_scores_only_the_accounts_table(cleaned):
 MONEY_IN = row("01 10:00", "1/PAYER", "1/A", amount=100)
 
 
-@to_write
 @pytest.mark.parametrize(
     ("sent", "score"),
     [
@@ -72,7 +68,6 @@ def test_fast_pass_through_of_one_payment(cleaned, sent, score):
     assert scores(fast_pass_through, cleaned(MONEY_IN, *sent))["1_A"] == score
 
 
-@to_write
 def test_fast_pass_through_is_the_share_of_payments_passed_on(cleaned):
     path = cleaned(
         MONEY_IN,
