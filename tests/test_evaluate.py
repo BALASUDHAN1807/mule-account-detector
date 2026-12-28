@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from mule_detector.dataset import Labels
@@ -79,6 +81,13 @@ def test_ranges_contain_the_score_and_repeat_exactly():
     assert low < first.precision < high
     assert first.pr_auc_range[0] < first.pr_auc < first.pr_auc_range[1]
     assert first == second
+
+
+def test_ranges_can_be_left_out():
+    report = evaluate({"a": 2, "b": 1}, labels("a"), draws=0)
+
+    assert report.pr_auc == pytest.approx(1)
+    assert all(math.isnan(end) for end in report.pr_auc_range)
 
 
 @pytest.mark.parametrize(

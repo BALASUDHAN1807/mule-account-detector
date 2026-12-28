@@ -16,7 +16,7 @@ import numpy as np
 
 from mule_detector.baselines import BASELINES
 from mule_detector.dataset import Labels, load_labels, open_window
-from mule_detector.mules import WINDOWS
+from mule_detector.mules import WINDOWS, Window
 
 Range = tuple[float, float]
 
@@ -90,6 +90,7 @@ def evaluate(
 
     Tied scores get the average result over every order they could be in. The ranges are 95%
     bootstrap ranges: they show how much the result moves when the accounts are resampled.
+    With `draws=0` they are left out, which is faster.
     """
     ranked = sorted(scores, key=scores.__getitem__, reverse=True)
     values = np.array([scores[id] for id in ranked])
@@ -121,6 +122,8 @@ def evaluate(
         pr_aucs.append(_pr_auc(drawn, drawn_mules, drawn_all))
 
     def middle_95(results: list[float]) -> Range:
+        if not results:
+            return math.nan, math.nan
         low, high = np.nanpercentile(results, [2.5, 97.5])
         return float(low), float(high)
 
@@ -139,6 +142,25 @@ def evaluate(
     )
 
 
+def print_report(name: str, window: Window, r: Report, seconds: float) -> None:
+    """Print a report. `seconds` is how long it took to score every account."""
+    chance = (r.mules - r.mules_not_scored) / r.accounts
+    half = f"{r.alerts_for_half:,}" if r.alerts_for_half else "never"
+    to_come = "-" if r.still_to_come is None else f"{r.still_to_come:.0%}"
+    print(f"{name} on the {window.name} window")
+    print(f"  accounts scored         {r.accounts:,}")
+    print(f"  mules                   {r.mules} ({r.mules_not_scored} not scored)")
+    print(f"  top-100 precision       {r.precision:.2%}  (95% range ", end="")
+    print(f"{r.precision_range[0]:.2%} to {r.precision_range[1]:.2%}, random {chance:.2%})")
+    print(f"  top-100 recall          {r.recall:.2%}")
+    print(f"  PR-AUC                  {r.pr_auc:.5f}  (95% range ", end="")
+    print(f"{r.pr_auc_range[0]:.5f} to {r.pr_auc_range[1]:.5f})")
+    print(f"  alerts to catch half    {half}")
+    print(f"  money still to come     {to_come}")
+    print(f"  other laundering in top {r.other_laundering:.1f}")
+    print(f"  time per account        {seconds / r.accounts * 1e6:.1f} microseconds")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score a baseline.")
     parser.add_argument("baseline", choices=BASELINES)
@@ -154,21 +176,7 @@ def main() -> None:
         seconds = time.perf_counter() - start
     r = evaluate(check_scores(rows, accounts), load_labels(args.data, window))
 
-    chance = (r.mules - r.mules_not_scored) / r.accounts
-    half = f"{r.alerts_for_half:,}" if r.alerts_for_half else "never"
-    to_come = "-" if r.still_to_come is None else f"{r.still_to_come:.0%}"
-    print(f"{args.baseline} on the {window.name} window")
-    print(f"  accounts scored         {r.accounts:,}")
-    print(f"  mules                   {r.mules} ({r.mules_not_scored} not scored)")
-    print(f"  top-100 precision       {r.precision:.2%}  (95% range ", end="")
-    print(f"{r.precision_range[0]:.2%} to {r.precision_range[1]:.2%}, random {chance:.2%})")
-    print(f"  top-100 recall          {r.recall:.2%}")
-    print(f"  PR-AUC                  {r.pr_auc:.5f}  (95% range ", end="")
-    print(f"{r.pr_auc_range[0]:.5f} to {r.pr_auc_range[1]:.5f})")
-    print(f"  alerts to catch half    {half}")
-    print(f"  money still to come     {to_come}")
-    print(f"  other laundering in top {r.other_laundering:.1f}")
-    print(f"  time per account        {seconds / r.accounts * 1e6:.1f} microseconds")
+    print_report(args.baseline, window, r, seconds)
 
 
 if __name__ == "__main__":

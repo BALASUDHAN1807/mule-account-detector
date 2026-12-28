@@ -4,8 +4,8 @@ Fraud investigators struggle to spot mule accounts early, because each account c
 alone. This project scores accounts using their behaviour and money-flow links, ranks the riskiest
 ones and explains each alert.
 
-**Status:** week 2 of 6. The data is cleaned, the mules are counted, both baselines are scored and a
-first set of behaviour features is ready. There is no model yet.
+**Status:** week 3 of 6. A first LightGBM model on behaviour features beats both baselines on the tune
+days. Graph features come next. The final test has not been run.
 
 ## Run it
 
@@ -21,10 +21,12 @@ uv sync
 uv run python -m mule_detector.clean data/raw/HI-Small_Trans.csv data/clean/transactions.parquet
 uv run python -m mule_detector.mules data/clean/transactions.parquet
 uv run python -m mule_detector.features
+uv run python -m mule_detector.model
 uv run pytest
 ```
 
-Cleaning peaked at 2 GB of memory and took 4 seconds on a 4-core machine.
+Cleaning peaked at 2 GB of memory and took 4 seconds on a 4-core machine. The model step tries 60
+settings and takes about 4 minutes.
 
 ## Data
 
@@ -113,7 +115,7 @@ Each baseline in `baselines.py` gives every account a score. A feature sees only
 - **Fast pass-through** ranks accounts by the share of their payments in that they passed on. A
   payment is passed on if more than half of it leaves in the same currency within 6 hours.
 
-Neither finds mules much better than picking 100 accounts at random, which would give a precision
+Neither baseline finds mules much better than picking 100 accounts at random, which would give a precision
 of about 0.1%.
 
 ## Behaviour features
@@ -131,5 +133,42 @@ of about 0.1%.
 - Hours since the last payment in and number of active days were tried and removed. They mostly
   measured where the weekend falls in each window: their link with mules reversed or nearly
   disappeared between the train and tune days.
-- **Watch out for ACH.** It is the strongest single feature, because most laundering in this data is
-  paid by ACH. That may be a habit of the data generator, so results need checking without it.
+- **Watch out for payment types.** ACH is the strongest single feature, because most laundering in
+  this data is paid by ACH. That may be a habit of the data generator. See the check below.
+
+## Behaviour model
+
+LightGBM learns from the train window. The tune window then picked the best of 60 settings by
+PR-AUC, so these scores are a little too good. Only the final test will give a fair number.
+
+| Tune window | Top-100 precision (95% range) | PR-AUC (95% range) | Alerts to catch half |
+|---|---:|---:|---:|
+| Transaction count | 0.00% (0.00-1.26%) | 0.00138 (0.00101-0.00218) | 96,163 |
+| Fast pass-through | 0.17% (0.03-0.33%) | 0.00105 (0.00083-0.00134) | 104,690 |
+| Behaviour model | 24.00% (15.47-32.00%) | 0.07981 (0.04638-0.11459) | 29,318 |
+
+- The score is the average of 5 models with different random seeds. Alone, they reach 18-23%
+  precision and a PR-AUC of 0.072-0.076.
+- Chosen settings: 16 leaves, at least 500 accounts per leaf, 100 trees, no class weights. Giving
+  mules extra weight was much worse at every setting (best PR-AUC 0.008).
+- Another 42 of the top 100 are sources, end points or finished mules. The other 34 never touched
+  laundering money up to the end of the window.
+
+**Checks on the tune window**
+
+| Change | Top-100 precision | PR-AUC |
+|---|---:|---:|
+| None | 24.0% | 0.0798 |
+| Training labels shuffled, 3 times | 0-1% | 0.0011-0.0016 |
+| Without the ACH share | 20.5% | 0.0731 |
+| Without any payment type share | 7.0% | 0.0121 |
+| Without any amount feature | 16.0% | 0.0518 |
+
+**Limits**
+
+- **It depends heavily on payment types.** Removing only the ACH share hides this, because the other
+  shares still give it away. If payment types are a habit of the data generator, real results would
+  be closer to the row without them.
+- **It finds mules that are already active.** All 24 mules in the top 100 had handled laundering
+  money during the days the model sees. On average, about half of their laundered money was still to
+  be sent.
