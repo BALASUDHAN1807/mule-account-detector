@@ -10,7 +10,16 @@ import duckdb
 
 def transaction_count(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation:
     """Score each account by its number of payments, in and out, with other accounts."""
-    raise NotImplementedError("transaction_count is not written yet")
+    return con.sql("""
+        SELECT id, count(*) AS score
+        FROM (
+            SELECT from_id AS id FROM seen WHERE from_id <> to_id
+            UNION ALL
+            SELECT to_id AS id FROM seen WHERE from_id <> to_id
+        )
+        SEMI JOIN accounts USING (id)
+        GROUP BY id
+    """)
 
 
 BASELINES = {

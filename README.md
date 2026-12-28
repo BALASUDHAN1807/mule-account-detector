@@ -4,8 +4,8 @@ Fraud investigators struggle to spot mule accounts early, because each account c
 alone. This project scores accounts using their behaviour and money-flow links, ranks the riskiest
 ones and explains each alert.
 
-**Status:** week 2 of 6. The data is cleaned, the mules are counted and the scoring code is ready.
-The baselines come next. There is no model yet.
+**Status:** week 2 of 6. The data is cleaned, the mules are counted and the first baseline is scored.
+A rule for fast pass-through comes next. There is no model yet.
 
 ## Run it
 
@@ -98,3 +98,13 @@ Each baseline in `baselines.py` gives every account a score. A feature sees only
 - "Money still to come" is worked out for each currency and then averaged, because the data has no
   exchange rates.
 - The command does not offer the test window, because the final test is run only once.
+
+## Results so far
+
+| Baseline | Window | Top-100 precision (95% range) | PR-AUC (95% range) | Alerts to catch half |
+|---|---|---:|---:|---:|
+| Transaction count | Train | 2.00% (0.00-5.00%) | 0.00105 (0.00068-0.00252) | 127,216 |
+| Transaction count | Tune | 0.00% (0.00-1.26%) | 0.00138 (0.00101-0.00218) | 96,163 |
+
+Ranking the busiest accounts first finds almost no mules. Picking 100 accounts at random would give
+a precision of about 0.1%.
